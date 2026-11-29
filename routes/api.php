@@ -276,3 +276,30 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::post('/notifications/read-all',      [\App\Http\Controllers\APIUserNotificationController::class, 'readAll'])->name('fcm.mark-all-read');
     });
 });
+
+// ── Next.js shop (shop.gozakmart.ng) ──────────────────────────────────────────
+// Same data as the Blade web shop; see App\Http\Controllers\Api\StorefrontController.
+Route::prefix('storefront')->name('api.storefront.')->group(function () {
+    $sf = \App\Http\Controllers\Api\StorefrontController::class;
+    Route::get('/bootstrap',        [$sf, 'bootstrap'])->name('bootstrap');
+    Route::get('/home',             [$sf, 'home'])->name('home');
+    Route::get('/category/{id}',    [$sf, 'category'])->whereNumber('id')->name('category');
+    Route::get('/brand/{id}',       [$sf, 'brand'])->whereNumber('id')->name('brand');
+    Route::get('/search',           [$sf, 'search'])->name('search');
+    Route::get('/deals',            [$sf, 'deals'])->name('deals');
+    Route::get('/products/{id}',    [$sf, 'product'])->whereNumber('id')->name('product');
+    Route::post('/cart',            [$sf, 'cart'])->middleware('throttle:120,1')->name('cart');
+
+    Route::middleware('auth:sanctum')->group(function () use ($sf) {
+        Route::post('/checkout/place',      [$sf, 'place'])->middleware('throttle:10,1')->name('checkout.place');
+        Route::get('/orders',               [$sf, 'orders'])->name('orders');
+        Route::get('/orders/{id}',          [$sf, 'order'])->name('order');
+        Route::post('/orders/{id}/pay',     [$sf, 'pay'])->middleware('throttle:10,1')->name('order.pay');
+        Route::get('/wishlist',             [$sf, 'wishlist'])->name('wishlist');
+        Route::post('/wishlist/toggle',     [$sf, 'toggleWishlist'])->name('wishlist.toggle');
+        Route::get('/addresses',            [$sf, 'addresses'])->name('addresses');
+        Route::post('/addresses',           [$sf, 'saveAddress'])->name('addresses.store');
+        Route::put('/addresses/{id}',       [$sf, 'saveAddress'])->whereNumber('id')->name('addresses.update');
+        Route::delete('/addresses/{id}',    [$sf, 'deleteAddress'])->whereNumber('id')->name('addresses.destroy');
+    });
+});

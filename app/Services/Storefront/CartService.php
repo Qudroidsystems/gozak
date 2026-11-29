@@ -118,12 +118,20 @@ class CartService
      */
     public function summary(): array
     {
-        $raw = $this->raw();
-        if (!$raw) {
-            return ['lines' => [], 'subtotal' => 0.0, 'shipping' => 0.0, 'tax' => 0.0, 'total' => 0.0, 'count' => 0, 'problems' => [], 'tax_enabled' => true, 'free_shipping_threshold' => 0];
-        }
+        return $this->summaryFor($this->orderItems(), true);
+    }
 
-        $items = $this->orderItems();
+    /**
+     * Same summary for a cart kept by the client (the Next.js shop keeps its cart
+     * in the browser): [['product_id' => 1, 'variation_id' => 2, 'quantity' => 3], …].
+     * With $persist, lines that no longer exist are also dropped from the session cart.
+     */
+    public function summaryFor(array $items, bool $persist = false): array
+    {
+        $empty = ['lines' => [], 'subtotal' => 0.0, 'shipping' => 0.0, 'tax' => 0.0, 'total' => 0.0, 'count' => 0, 'problems' => [], 'tax_enabled' => true, 'free_shipping_threshold' => 0];
+        if (!$items) {
+            return $empty;
+        }
         $productIds   = collect($items)->pluck('product_id')->unique();
         $variationIds = collect($items)->pluck('variation_id')->filter()->unique();
         $products     = Product::whereIn('id', $productIds)->get(['id', 'title', 'thumbnail', 'price', 'sale_price', 'product_type'])->keyBy('id');
@@ -140,11 +148,11 @@ class CartService
                 $clean[] = $it;
             }
         }
-        if (count($clean) !== count($items)) {
+        if ($persist && count($clean) !== count($items)) {
             session([self::KEY => collect($clean)->mapWithKeys(fn ($i) => [$i['product_id'] . ':' . ($i['variation_id'] ?? 0) => $i['quantity']])->all()]);
         }
         if (!$clean) {
-            return $this->summary();
+            return $empty;
         }
 
         $quote = $this->pricing->price($clean, ['skip_stock' => true]);
