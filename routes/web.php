@@ -43,6 +43,8 @@ Route::middleware('store')->name('store.')->group(function () {
     Route::get('/c/{id}/{slug?}', [StoreShop::class, 'category'])->whereNumber('id')->name('category');
     Route::get('/brand/{id}/{slug?}', [StoreShop::class, 'brand'])->whereNumber('id')->name('brand');
     Route::get('/p/{id}/{slug?}', [StoreShop::class, 'product'])->whereNumber('id')->name('product');
+    // App share links (/products/<id>) open the shop product page when the app isn't installed.
+    Route::get('/products/{id}', fn (int $id) => redirect()->route('store.product', ['id' => $id], 301))->whereNumber('id')->name('product.app-link');
     Route::get('/search', [StoreShop::class, 'search'])->name('search');
     Route::get('/deals', [StoreShop::class, 'deals'])->name('deals');
     Route::get('/help', [StoreShop::class, 'help'])->name('help');
