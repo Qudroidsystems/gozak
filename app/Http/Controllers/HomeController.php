@@ -23,6 +23,8 @@ class HomeController extends Controller
      */
     public function index()
     {
-        return view('home');
+        // /home was Laravel's starter page (it needs Vite assets the server doesn't build).
+        // The admin dashboard is the real home page.
+        return redirect()->route('dashboard.index');
     }
 }
