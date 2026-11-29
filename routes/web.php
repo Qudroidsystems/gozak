@@ -200,6 +200,14 @@ Route::middleware(['auth'])->group(function () {
        Route::post('categories/bulk-update', [CategoryController::class, 'bulkUpdate'])->name('categories.bulk-update');
 
 
+        // Bulk price update (all / category / brand / ticked products), with preview + undo
+        Route::prefix('price-adjustments')->name('price-adjustments.')->group(function () {
+            Route::get('/',                    [\App\Http\Controllers\PriceAdjustmentController::class, 'index'])->name('index');
+            Route::post('/preview',            [\App\Http\Controllers\PriceAdjustmentController::class, 'preview'])->name('preview');
+            Route::post('/apply',              [\App\Http\Controllers\PriceAdjustmentController::class, 'apply'])->name('apply');
+            Route::post('/{adjustment}/undo',  [\App\Http\Controllers\PriceAdjustmentController::class, 'undo'])->whereNumber('adjustment')->name('undo');
+        });
+
         // Product Management
         Route::resource('products', ProductController::class);
         Route::prefix('products')->name('products.')->group(function () {

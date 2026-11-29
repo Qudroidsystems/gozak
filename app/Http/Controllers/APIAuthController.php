@@ -46,6 +46,7 @@ class APIAuthController extends Controller
     public function register(Request $request)
     {
         try {
+            $request->merge(['email' => strtolower(trim((string) $request->input('email')))]);
             $validated = $request->validate([
                 'email'        => 'required|email|unique:users,email',
                 'password'     => 'required|string|min:6',
@@ -72,6 +73,7 @@ class APIAuthController extends Controller
             $user->ensureAppUserRole(); // default customer role
 
             try {
+                \Illuminate\Support\Facades\Cache::put('verify_mail_sent:' . $user->id, 1, now()->addMinutes(2));
                 event(new Registered($user));
                 Log::info('Verification email sent successfully for user: ' . $user->email);
             } catch (\Exception $emailError) {
@@ -117,6 +119,7 @@ class APIAuthController extends Controller
     public function login(Request $request)
     {
         try {
+            $request->merge(['email' => strtolower(trim((string) $request->input('email')))]);
             $validated = $request->validate([
                 'email'    => 'required|email',
                 'password' => 'required|string',
@@ -131,21 +134,30 @@ class APIAuthController extends Controller
 
             $user = Auth::user();
 
-            if (!$user->hasVerifiedEmail()) {
-                return response()->json([
-                    'success' => false,
-                    'message' => 'Email not verified. Please verify your email to log in.',
-                ], 403);
-            }
-
             $user->ensureAppUserRole(); // older accounts get the customer role on next sign-in
             $token = $user->createToken('auth_token')->plainTextToken;
 
+            // Not verified yet: still sign them in (sign-up does the same), send a
+            // fresh link (at most every 2 minutes) and let the app show its
+            // "verify your email" screen. Refusing the sign-in used to leave
+            // people stuck with no way to get a new link.
+            $needsVerification = !$user->hasVerifiedEmail();
+            if ($needsVerification && \Illuminate\Support\Facades\Cache::add('verify_mail_sent:' . $user->id, 1, now()->addMinutes(2))) {
+                try {
+                    $user->sendEmailVerificationNotification();
+                } catch (\Throwable $mailError) {
+                    Log::error('Login: could not send verification email to ' . $user->email . ': ' . $mailError->getMessage());
+                }
+            }
+
             return response()->json([
-                'success' => true,
-                'token'   => $token,
-                'user'    => $this->formatUser($user),
-                'message' => 'Login successful',
+                'success'               => true,
+                'token'                 => $token,
+                'user'                  => $this->formatUser($user),
+                'requires_verification' => $needsVerification,
+                'message'               => $needsVerification
+                    ? 'Please verify your email. We have sent a new link to ' . $user->email . '.'
+                    : 'Login successful',
             ], 200);
 
         } catch (ValidationException $e) {
@@ -375,8 +387,11 @@ class APIAuthController extends Controller
             event(new Verified($user));
             Log::info('Email verified for user ID: ' . $id);
 
-            $request->session()->flash('verified', true);
-            $request->session()->flash('email', $user->email);
+            // The link may open the /api/... route, which has no session.
+            if ($request->hasSession()) {
+                $request->session()->flash('verified', true);
+                $request->session()->flash('email', $user->email);
+            }
 
             return view('auth.verify-email-success', [
                 'email' => $user->email,

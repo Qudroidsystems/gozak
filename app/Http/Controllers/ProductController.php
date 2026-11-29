@@ -54,7 +54,51 @@ class ProductController extends Controller
             'top_products'     => Product::orderBy('sold_quantity', 'desc')->limit(5)->get(),
         ];
 
-        return view('products.index', compact('brands', 'categories', 'units', 'pagetitle', 'analytics'));
+        $imageStats = $this->imageStats();
+
+        return view('products.index', compact('brands', 'categories', 'units', 'pagetitle', 'analytics', 'imageStats'));
+    }
+
+    /**
+     * How many products have photos uploaded (cover photo or gallery), how many
+     * don't, and which categories have the most products still without photos.
+     */
+    private function imageStats(): array
+    {
+        $total = Product::count();
+        $withPhotos = Product::hasPhotos()->count();
+        $withGallery = Product::whereHas('images', fn ($i) => $i->photos())->count();
+        $withVideo = Product::whereHas('images', fn ($i) => $i->videos())->count();
+        $coverOnly = Product::whereNotNull('thumbnail')->where('thumbnail', '!=', '')
+            ->whereDoesntHave('images', fn ($i) => $i->photos())->count();
+
+        $missingByCat = Product::missingPhotos()
+            ->selectRaw('category_id, COUNT(*) as missing')
+            ->groupBy('category_id')
+            ->orderByDesc('missing')
+            ->limit(10)
+            ->get();
+        $totalsByCat = Product::whereIn('category_id', $missingByCat->pluck('category_id')->filter())
+            ->selectRaw('category_id, COUNT(*) as total')
+            ->groupBy('category_id')
+            ->pluck('total', 'category_id');
+        $catNames = Category::whereIn('id', $missingByCat->pluck('category_id')->filter())->pluck('name', 'id');
+
+        return [
+            'total'        => $total,
+            'with_photos'  => $withPhotos,
+            'missing'      => $total - $withPhotos,
+            'with_gallery' => $withGallery,
+            'cover_only'   => $coverOnly,
+            'with_video'   => $withVideo,
+            'coverage'     => $total > 0 ? round($withPhotos / $total * 100, 1) : 0,
+            'by_category'  => $missingByCat->map(fn ($r) => [
+                'id'      => $r->category_id,
+                'name'    => $r->category_id ? ($catNames[$r->category_id] ?? 'Category #' . $r->category_id) : 'Uncategorized',
+                'missing' => (int) $r->missing,
+                'total'   => (int) ($r->category_id ? ($totalsByCat[$r->category_id] ?? $r->missing) : $r->missing),
+            ])->values()->all(),
+        ];
     }
 
     /** Yajra DataTable endpoint (filters: category_id, brand_id, stock, app_filter). */
@@ -79,7 +123,15 @@ class ProductController extends Controller
             ->when($request->app_filter === 'trending', fn ($q) => $q->where('products.is_trending', true))
             ->when($request->app_filter === 'top_rated', fn ($q) => $q->where('products.is_top_rated', true))
             ->when($request->app_filter === 'on_sale', fn ($q) => $q->where('products.sale_price', '>', 0)->whereColumn('products.sale_price', '<', 'products.price'))
-            ->when($request->app_filter === 'featured', fn ($q) => $q->where('products.is_featured', true));
+            ->when($request->app_filter === 'featured', fn ($q) => $q->where('products.is_featured', true))
+            // Photos: with / without / cover photo only (no gallery) / has a video
+            ->when($request->image_filter === 'with', fn ($q) => $q->hasPhotos())
+            ->when($request->image_filter === 'without', fn ($q) => $q->missingPhotos())
+            ->when($request->image_filter === 'cover_only', fn ($q) => $q
+                ->where('products.thumbnail', '!=', '')->whereNotNull('products.thumbnail')
+                ->whereDoesntHave('images', fn ($i) => $i->photos()))
+            ->when($request->image_filter === 'gallery', fn ($q) => $q->whereHas('images', fn ($i) => $i->photos()))
+            ->when($request->image_filter === 'video', fn ($q) => $q->whereHas('images', fn ($i) => $i->videos()));
 
         $user = $request->user();
         $canUpdate = $user->can('Update product');

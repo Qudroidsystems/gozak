@@ -565,6 +565,9 @@
                                 <ul class="nav nav-sm flex-column">
                                     <li class="nav-item"><a href="{{ route('web.products.index') }}" class="nav-link">All Products</a></li>
                                     <li class="nav-item"><a href="{{ route('lightning-deals.index') }}" class="nav-link">Lightning Deals</a></li>
+                                    @can('Update product')
+                                        <li class="nav-item"><a href="{{ route('web.price-adjustments.index') }}" class="nav-link">Bulk Price Update</a></li>
+                                    @endcan
                                     <li class="nav-item"><a href="{{ route('web.catalog.attributes.index') }}" class="nav-link">Attribute Library</a></li>
                                 </ul>
                             </div>
@@ -1418,6 +1421,7 @@
         @endcan
         @can('View product')
         {title:'Products',                  url:'{{ route("web.products.index") }}',           icon:'mdi-package-variant',    category:'Catalog',            keywords:['product','item','sku','barcode','price']},
+        {title:'Bulk Price Update',         url:'{{ route("web.price-adjustments.index") }}', icon:'mdi-cash-multiple',      category:'Catalog',            keywords:['price','bulk','increase','decrease','percent','all products']},
         {title:'Add Product',               url:'{{ route("web.products.create") }}',          icon:'mdi-package-variant-plus', category:'Catalog',          keywords:['new','create','product']},
         {title:'Attribute Library',         url:'{{ route("web.catalog.attributes.index") }}',  icon:'mdi-tune-variant',       category:'Catalog',            keywords:['size','colour','color','variant','option','attribute']},
         {title:'Lightning Deals',           url:'{{ route("lightning-deals.index") }}',        icon:'mdi-flash',              category:'Catalog',            keywords:['deal','flash','sale','discount','lightning']},

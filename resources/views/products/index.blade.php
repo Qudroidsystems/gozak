@@ -158,6 +158,91 @@
                 </div>
             </div>
 
+            {{-- ─── Product photos: how many have images uploaded ───────────────── --}}
+            @php $img = $imageStats; @endphp
+            <div class="card mt-3 border-0" id="photoStats">
+                <div class="card-body">
+                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                        <div>
+                            <h5 class="mb-0"><i class="bi bi-images me-1"></i>Product photos</h5>
+                            <small class="text-muted">A product counts as having photos when it has a cover photo or at least one gallery photo.</small>
+                        </div>
+                        <div class="text-end">
+                            <span class="fs-22 fw-semibold {{ $img['coverage'] >= 90 ? 'text-success' : ($img['coverage'] >= 60 ? 'text-warning' : 'text-danger') }}">{{ $img['coverage'] }}%</span>
+                            <small class="d-block text-muted">of products have photos</small>
+                        </div>
+                    </div>
+                    <div class="progress mb-3" style="height:8px" role="progressbar" aria-valuenow="{{ $img['coverage'] }}" aria-valuemin="0" aria-valuemax="100">
+                        <div class="progress-bar bg-success" style="width: {{ $img['coverage'] }}%"></div>
+                    </div>
+                    <div class="row g-2">
+                        <div class="col-6 col-lg">
+                            <button type="button" class="btn w-100 text-start bg-success-subtle border-0 py-2" data-image-filter="with">
+                                <small class="text-success text-uppercase fw-medium d-block" style="font-size:11px">With photos</small>
+                                <span class="fs-5 fw-semibold">{{ number_format($img['with_photos']) }}</span>
+                                <small class="text-muted"> / {{ number_format($img['total']) }}</small>
+                            </button>
+                        </div>
+                        <div class="col-6 col-lg">
+                            <button type="button" class="btn w-100 text-start bg-danger-subtle border-0 py-2" data-image-filter="without">
+                                <small class="text-danger text-uppercase fw-medium d-block" style="font-size:11px">No photos yet</small>
+                                <span class="fs-5 fw-semibold">{{ number_format($img['missing']) }}</span>
+                                <small class="text-muted"> need uploading</small>
+                            </button>
+                        </div>
+                        <div class="col-6 col-lg">
+                            <button type="button" class="btn w-100 text-start bg-info-subtle border-0 py-2" data-image-filter="gallery">
+                                <small class="text-info text-uppercase fw-medium d-block" style="font-size:11px">With gallery photos</small>
+                                <span class="fs-5 fw-semibold">{{ number_format($img['with_gallery']) }}</span>
+                            </button>
+                        </div>
+                        <div class="col-6 col-lg">
+                            <button type="button" class="btn w-100 text-start bg-warning-subtle border-0 py-2" data-image-filter="cover_only">
+                                <small class="text-warning text-uppercase fw-medium d-block" style="font-size:11px">Cover photo only</small>
+                                <span class="fs-5 fw-semibold">{{ number_format($img['cover_only']) }}</span>
+                                <small class="text-muted"> no gallery</small>
+                            </button>
+                        </div>
+                        <div class="col-6 col-lg">
+                            <button type="button" class="btn w-100 text-start bg-primary-subtle border-0 py-2" data-image-filter="video">
+                                <small class="text-primary text-uppercase fw-medium d-block" style="font-size:11px">With a video</small>
+                                <span class="fs-5 fw-semibold">{{ number_format($img['with_video']) }}</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    @if(!empty($img['by_category']))
+                        <details class="mt-3">
+                            <summary class="fw-semibold" style="cursor:pointer">Categories with the most products still missing photos</summary>
+                            <div class="table-responsive mt-2">
+                                <table class="table table-sm align-middle mb-0">
+                                    <thead><tr><th>Category</th><th class="text-end">Without photos</th><th class="text-end">Products</th><th style="width:30%">Done</th><th></th></tr></thead>
+                                    <tbody>
+                                        @foreach($img['by_category'] as $c)
+                                            @php $done = $c['total'] > 0 ? round(($c['total'] - $c['missing']) / $c['total'] * 100) : 0; @endphp
+                                            <tr>
+                                                <td>{{ $c['name'] }}</td>
+                                                <td class="text-end text-danger fw-semibold">{{ number_format($c['missing']) }}</td>
+                                                <td class="text-end">{{ number_format($c['total']) }}</td>
+                                                <td>
+                                                    <div class="progress" style="height:6px"><div class="progress-bar bg-success" style="width: {{ $done }}%"></div></div>
+                                                    <small class="text-muted">{{ $done }}%</small>
+                                                </td>
+                                                <td class="text-end">
+                                                    @if($c['id'])
+                                                        <button type="button" class="btn btn-sm btn-link p-0" data-image-filter="without" data-category="{{ $c['id'] }}">Show</button>
+                                                    @endif
+                                                </td>
+                                            </tr>
+                                        @endforeach
+                                    </tbody>
+                                </table>
+                            </div>
+                        </details>
+                    @endif
+                </div>
+            </div>
+
             {{-- ─── Product Table (server-side DataTable) ─────────────────────────── --}}
             <x-cb.card title="Products" icon="ri-shopping-bag-3-line" :flush="true" class="mt-4">
                 <x-slot:tools>
@@ -174,6 +259,10 @@
                             <li><hr class="dropdown-divider"></li>
                             <li><a class="dropdown-item flag-bulk-action" href="#" data-flag="is_top_rated" data-value="1">Mark as Top Rated</a></li>
                             <li><a class="dropdown-item flag-bulk-action" href="#" data-flag="is_top_rated" data-value="0">Remove Top Rated</a></li>
+                            @can('Update product')
+                                <li><hr class="dropdown-divider"></li>
+                                <li><a class="dropdown-item" href="#" id="bulkChangePrices"><i class="bi bi-cash-coin me-1"></i>Change prices…</a></li>
+                            @endcan
                         </ul>
                     </div>
                     @can('Create product')
@@ -182,6 +271,9 @@
                     <button type="button" class="btn btn-sm btn-success" data-bs-toggle="modal" data-bs-target="#importModal">Import CSV</button>
                     <a href="{{ route('web.products.export') }}" class="btn btn-sm btn-info">Export CSV</a>
                     <a href="{{ route('lightning-deals.index') }}" class="btn btn-sm btn-warning"><i class="bi bi-lightning-fill me-1"></i>Lightning Deals</a>
+                    @can('Update product')
+                        <a href="{{ route('web.price-adjustments.index') }}" class="btn btn-sm btn-outline-primary"><i class="bi bi-cash-coin me-1"></i>Bulk Price Update</a>
+                    @endcan
                 </x-slot:tools>
 
                 {{-- Filters (reload the table, no page refresh) --}}
@@ -214,6 +306,14 @@
                         <option value="top_rated" @selected(request('app_filter') == 'top_rated')>Top Rated</option>
                         <option value="on_sale" @selected(request('app_filter') == 'on_sale')>On Sale</option>
                         <option value="featured" @selected(request('app_filter') == 'featured')>Featured</option>
+                    </select>
+                    <select class="form-select form-select-sm" id="imageFilter" data-dt-filter="#productsTable">
+                        <option value="">Any photos</option>
+                        <option value="with" @selected(request('image_filter') == 'with')>With photos</option>
+                        <option value="without" @selected(request('image_filter') == 'without')>No photos yet</option>
+                        <option value="gallery" @selected(request('image_filter') == 'gallery')>With gallery photos</option>
+                        <option value="cover_only" @selected(request('image_filter') == 'cover_only')>Cover photo only</option>
+                        <option value="video" @selected(request('image_filter') == 'video')>With a video</option>
                     </select>
                     <button type="button" class="btn btn-sm btn-outline-secondary" id="clearFilters" title="Clear all filters"><i class="bi bi-x-circle me-1"></i>Clear</button>
                 </div>
@@ -695,7 +795,8 @@ document.addEventListener('DOMContentLoaded', function() {
         filters: function () {
             return {
                 category_id: $('#categoryFilter').val(), brand_id: $('#brandFilter').val(),
-                stock: $('#stockFilter').val(), app_filter: $('#appFilterFilter').val()
+                stock: $('#stockFilter').val(), app_filter: $('#appFilterFilter').val(),
+                image_filter: $('#imageFilter').val()
             };
         },
         columns: [
@@ -721,8 +822,26 @@ document.addEventListener('DOMContentLoaded', function() {
     if (initialSearch) { window.productsTable.search(initialSearch).draw(); }
 
     document.getElementById('clearFilters')?.addEventListener('click', function () {
-        ['categoryFilter', 'brandFilter', 'stockFilter', 'appFilterFilter'].forEach(function (id) { document.getElementById(id).value = ''; });
+        ['categoryFilter', 'brandFilter', 'stockFilter', 'appFilterFilter', 'imageFilter'].forEach(function (id) { document.getElementById(id).value = ''; });
         window.productsTable.search('').ajax.reload();
+    });
+
+    // Bulk actions › Change prices…: open the bulk price page with the ticked products
+    document.getElementById('bulkChangePrices')?.addEventListener('click', function (e) {
+        e.preventDefault();
+        const ids = Array.from(document.querySelectorAll('.row-select:checked')).map(cb => cb.value);
+        if (!ids.length) return;
+        window.location.href = @json(route('web.price-adjustments.index')) + '?ids=' + ids.join(',');
+    });
+
+    // Photo stats: clicking a number shows those products in the table below
+    document.querySelectorAll('[data-image-filter]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            document.getElementById('imageFilter').value = btn.dataset.imageFilter;
+            if (btn.dataset.category) document.getElementById('categoryFilter').value = btn.dataset.category;
+            window.productsTable.ajax.reload();
+            document.getElementById('productsTable').scrollIntoView({ behavior: 'smooth', block: 'start' });
+        });
     });
 
     // ==================== RESET FORM ====================

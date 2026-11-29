@@ -334,6 +334,25 @@ class Product extends Model
 
     // ── Scopes ────────────────────────────────────────────────────────────────
 
+    /**
+     * Products that have at least one photo: a cover photo (thumbnail) or a
+     * photo in the gallery (product_images). Videos alone don't count.
+     */
+    public function scopeHasPhotos($query)
+    {
+        return $query->where(function ($w) {
+            $w->where(fn ($t) => $t->whereNotNull('products.thumbnail')->where('products.thumbnail', '!=', ''))
+              ->orWhereHas('images', fn ($i) => $i->photos());
+        });
+    }
+
+    /** Products with no photo at all (no cover photo and no gallery photo). */
+    public function scopeMissingPhotos($query)
+    {
+        return $query->where(fn ($t) => $t->whereNull('products.thumbnail')->orWhere('products.thumbnail', ''))
+            ->whereDoesntHave('images', fn ($i) => $i->photos());
+    }
+
     public function scopeActive($query)
     {
         if (\Schema::hasColumn($this->getTable(), 'is_active')) {
