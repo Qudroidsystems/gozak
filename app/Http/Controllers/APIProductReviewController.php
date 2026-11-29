@@ -41,7 +41,8 @@ class APIProductReviewController extends Controller
                         : ($review->user->username ?? 'Anonymous'))
                     ?? null;
 
-                $userImageUrl = $review->user_image_url ?? ($review->user->profile_image ?? null);
+                // Stored values can be bare storage paths ("users/john_doe.jpg"): send full URLs.
+                $userImageUrl = \App\Models\ProductImage::publicUrl($review->user_image_url ?? ($review->user->profile_image ?? null));
 
                 return [
                     'id' => $review->id,
@@ -158,7 +159,7 @@ class APIProductReviewController extends Controller
                 'comment' => $review->comment,
                 'user_name' => $review->user_name,
                 'timestamp' => $review->created_at->toIso8601String(),
-                'user_image_url' => $review->user_image_url,
+                'user_image_url' => \App\Models\ProductImage::publicUrl($review->user_image_url),
                 'location' => $review->location,
                 'company_comment' => $review->company_comment,
                 'company_timestamp' => $review->company_timestamp?->toIso8601String(),

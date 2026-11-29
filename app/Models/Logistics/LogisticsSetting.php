@@ -46,7 +46,17 @@ class LogisticsSetting extends Model
      */
     public function ownViaMarketplace(): bool
     {
-        return $this->isLive() && $this->own_via_marketplace && $this->own_provider_name;
+        return $this->offersCouriers() && $this->own_via_marketplace && $this->own_provider_name;
+    }
+
+    /**
+     * Marketplace couriers are offered at checkout. Off unless LOGISTICS_COURIERS_ENABLED=true
+     * in .env: customers then only get GozakMart's normal shipping (no map pin needed).
+     * Courier orders already booked keep updating either way.
+     */
+    public function offersCouriers(): bool
+    {
+        return (bool) config('shop.logistics_couriers_enabled', false) && $this->isLive();
     }
 
     /**

@@ -9,6 +9,12 @@ return [
     'enforce_stock_on_order' => env('SHOP_ENFORCE_STOCK', true),
 
     /*
+    | Logistics marketplace couriers at checkout (Dispatch › Logistics). Off: customers
+    | only see GozakMart's normal shipping. Set LOGISTICS_COURIERS_ENABLED=true to offer them.
+    */
+    'logistics_couriers_enabled' => (bool) env('LOGISTICS_COURIERS_ENABLED', false),
+
+    /*
     | Customer-facing website(s) built on this API (the Next.js shop at shop.gozakmart.ng).
     | After paying, Paystack/OPay send the shopper back here only when the
     | return address starts with one of these. Comma-separated in .env.

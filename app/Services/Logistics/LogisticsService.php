@@ -119,7 +119,8 @@ class LogisticsService
         }
 
         // GozakMart Delivery with in-house riders, priced by GozakMart's shipping rules.
-        if (!$ownVia && ($s->own_delivery_enabled || !$s->isLive())) {
+        // Normal GozakMart shipping. Always offered while couriers are switched off.
+        if (!$ownVia && ($s->own_delivery_enabled || !$s->offersCouriers())) {
             $shipping = $this->ownShipping($items);
             $options[] = [
                 'id' => self::OWN, 'type' => 'store', 'name' => $ownLabel,
@@ -130,7 +131,7 @@ class LogisticsService
         }
 
         $marketplace = null;
-        if ($s->isLive()) {
+        if ($s->offersCouriers()) {
             // Known from the connection, so the app can name the marketplace before any courier is quoted.
             if ($s->marketplace_name) {
                 $marketplace = ['name' => $s->marketplace_name, 'badge' => $s->marketplace_badge, 'logo' => $s->marketplace_logo];

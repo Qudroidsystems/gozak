@@ -28,6 +28,13 @@
         <div class="col-xl-7">
             <form method="POST" action="{{ route('dispatch.logistics.save') }}">
                 @csrf @method('PUT')
+                @unless(config('shop.logistics_couriers_enabled'))
+                    <div class="alert alert-warning">
+                        <b>Couriers are switched off at checkout.</b> Customers only see GozakMart's normal shipping fee.
+                        Courier orders already booked keep updating. To offer marketplace couriers again, set
+                        <code>LOGISTICS_COURIERS_ENABLED=true</code> in the server's <code>.env</code> and run <code>php artisan config:clear</code>.
+                    </div>
+                @endunless
                 <x-cb.card title="Connection" icon="ri-plug-line">
                     <div class="form-check form-switch mb-3">
                         <input type="hidden" name="enabled" value="0">
