@@ -1,7 +1,8 @@
 [
   {
     "relation": [
-      "delegate_permission/common.handle_all_urls"
+      "delegate_permission/common.handle_all_urls",
+      "delegate_permission/common.get_login_creds"
     ],
     "target": {
       "namespace": "android_app",
@@ -9,8 +10,7 @@
       "sha256_cert_fingerprints": [
         "58:3C:DC:AA:D3:AC:23:6D:77:B4:B8:4A:B4:55:0F:01:F5:98:D5:79:2C:28:AF:EA:03:27:70:EA:F6:DF:AE:78",
         "38:87:42:E1:59:2E:31:94:0E:C9:FC:D5:2B:CD:E8:28:77:07:F1:5E:08:3A:02:72:0B:7D:7A:FC:0E:0E:10:19",
-        "C0:3D:26:0A:23:C5:33:49:EE:DF:06:A1:58:67:DF:0C:4E:F9:DF:50:34:EC:5E:1B:34:E8:64:3F:BE:54:AD:08",
-        "6B:D0:54:6C:95:D0:C5:DD:99:78:CC:FF:3A:B6:18:59:74:93:90:FB:38:36:D0:45:B4:3C:5D:95:3B:57:04:8A"
+        "C0:3D:26:0A:23:C5:33:49:EE:DF:06:A1:58:67:DF:0C:4E:F9:DF:50:34:EC:5E:1B:34:E8:64:3F:BE:54:AD:08"
       ]
     }
   }
