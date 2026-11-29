@@ -32,8 +32,9 @@ return new class extends Migration
         }
 
         if (Schema::hasTable('invoice_settings')) {
-            DB::table('invoice_settings')->where('company_phone', '+1 234 567 890')->update(['company_phone' => null]);
-            DB::table('invoice_settings')->where('company_address', '123 Business Street, City, Country')->update(['company_address' => null]);
+            // These columns are NOT NULL, so clear the placeholders to an empty string.
+            DB::table('invoice_settings')->where('company_phone', '+1 234 567 890')->update(['company_phone' => '']);
+            DB::table('invoice_settings')->where('company_address', '123 Business Street, City, Country')->update(['company_address' => '']);
         }
 
         if (Schema::hasTable('permissions') && class_exists(\Spatie\Permission\Models\Permission::class)) {
