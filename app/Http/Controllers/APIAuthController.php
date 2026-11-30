@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\Log;
 use App\Http\Controllers\Controller;
 use Illuminate\Auth\Events\Verified;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Auth\Events\Registered;
 use Illuminate\Support\Facades\Password;
@@ -46,19 +47,28 @@ class APIAuthController extends Controller
     public function register(Request $request)
     {
         try {
-            $request->merge(['email' => strtolower(trim((string) $request->input('email')))]);
+            $request->merge(array_filter([
+                'email'    => strtolower(trim((string) $request->input('email'))),
+                'username' => $request->filled('username') ? strtolower(trim((string) $request->input('username'))) : null,
+            ], fn ($v) => $v !== null));
             $validated = $request->validate([
                 'email'        => 'required|email|unique:users,email',
+                // Optional: people can sign in with it later. Without one, the email is the username.
+                'username'     => ['nullable', 'string', 'min:3', 'max:30', 'regex:/^[a-z0-9._-]+$/', 'not_regex:/@/', 'unique:users,username'],
                 'password'     => 'required|string|min:6',
                 'first_name'   => 'required|string|max:255',
                 'last_name'    => 'required|string|max:255',
                 'phone_number' => 'nullable|string|max:20',
+            ], [
+                'email.unique'    => 'An account with this email already exists. Log in instead, or reset your password.',
+                'username.unique' => 'That username is already taken. Try another one.',
+                'username.regex'  => 'A username can only use letters, numbers, dots, dashes and underscores.',
             ]);
 
             $user = User::create([
                 'first_name'                        => $validated['first_name'],
                 'last_name'                         => $validated['last_name'],
-                'username'                          => $validated['email'],
+                'username'                          => $validated['username'] ?? $validated['email'],
                 'email'                             => $validated['email'],
                 'phone_number'                      => $validated['phone_number'] ?? null,
                 'password'                          => bcrypt($validated['password']),
@@ -119,20 +129,29 @@ class APIAuthController extends Controller
     public function login(Request $request)
     {
         try {
-            $request->merge(['email' => strtolower(trim((string) $request->input('email')))]);
+            // "login" (newer apps) or "email" (older apps): an email address, a username or a phone number.
+            $request->merge(['login' => trim((string) ($request->input('login') ?? $request->input('email')))]);
             $validated = $request->validate([
-                'email'    => 'required|email',
+                'login'    => 'required|string|max:255',
                 'password' => 'required|string',
+            ], [
+                'login.required' => 'Enter your email, username or phone number.',
             ]);
 
-            if (!Auth::attempt($validated)) {
+            $user = $this->findUserForLogin($validated['login']);
+            if ($user && empty($user->password)) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'Invalid credentials',
+                    'message' => 'This account was created with Google or Apple. Sign in with that, or use "Forgot password" to set a password.',
                 ], 401);
             }
-
-            $user = Auth::user();
+            if (!$user || !Hash::check($validated['password'], $user->password)) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'The email, username or password is not correct.',
+                ], 401);
+            }
+            Auth::login($user);
 
             $user->ensureAppUserRole(); // older accounts get the customer role on next sign-in
             $token = $user->createToken('auth_token')->plainTextToken;
@@ -186,6 +205,35 @@ class APIAuthController extends Controller
      * @response 422 validation errors
      * @response 500 provider error or server error
      */
+    /** Email (any case), username (any case) or phone number (0803…, 234803…, +234803…). Null when unknown or ambiguous. */
+    private function findUserForLogin(string $login): ?User
+    {
+        $login = trim($login);
+        if (str_contains($login, '@')) {
+            return User::whereRaw('LOWER(email) = ?', [strtolower($login)])->first();
+        }
+
+        $byUsername = User::whereRaw('LOWER(username) = ?', [strtolower($login)])->first();
+        if ($byUsername) {
+            return $byUsername;
+        }
+
+        $digits = preg_replace('/\D/', '', $login);
+        if (strlen($digits) < 10 || preg_match('/[a-z]/i', $login)) {
+            return null;
+        }
+        $variants = [$login, $digits, '+' . $digits];
+        if (str_starts_with($digits, '234')) {
+            $variants[] = '0' . substr($digits, 3);
+        } elseif (str_starts_with($digits, '0')) {
+            $variants[] = '234' . substr($digits, 1);
+            $variants[] = '+234' . substr($digits, 1);
+        }
+        $matches = User::whereIn('phone_number', array_unique($variants))->limit(2)->get();
+
+        return $matches->count() === 1 ? $matches->first() : null;
+    }
+
     public function socialLogin(Request $request)
     {
         try {
