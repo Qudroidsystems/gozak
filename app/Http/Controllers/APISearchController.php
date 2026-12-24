@@ -122,53 +122,155 @@ class APISearchController extends APIProductController
         $q     = trim((string) $request->input('q', ''));
         $terms = $this->terms($q);
         if (!$terms) {
-            return response()->json(['success' => true, 'data' => ['keywords' => [], 'products' => [], 'categories' => [], 'brands' => []]]);
+            return response()->json(['success' => true, 'data' => ['keywords' => [], 'products' => [], 'similar' => [], 'categories' => [], 'brands' => []]]);
         }
 
+        $columns = ['products.id', 'products.title', 'products.price', 'products.sale_price', 'products.thumbnail', 'products.category_id', 'products.brand_id'];
+
+        // 1. Names (or brand / category names) with a word starting with what was typed.
         [$rel, $bind] = $this->relevanceSql($q, $terms);
         $productQuery = $this->visible(Product::query(), $request);
-        $this->matchAll($productQuery, $terms);
+        foreach ($terms as $t) {
+            $productQuery->where(function ($w) use ($t) {
+                $this->wordStart($w, 'products.title', $t);
+                $w->orWhere('products.sku', 'like', addcslashes($t, '%_\\') . '%')
+                  ->orWhereHas('brand', fn ($b) => $b->where(fn ($x) => $this->wordStart($x, 'name', $t)))
+                  ->orWhereHas('category', fn ($c) => $c->where(fn ($x) => $this->wordStart($x, 'name', $t)));
+            });
+        }
         $products = $productQuery
-            ->select('products.id', 'products.title', 'products.price', 'products.sale_price', 'products.thumbnail')
+            ->select($columns)
             ->selectRaw("$rel as relevance", $bind)
             ->orderByDesc('relevance')
+            ->orderByDesc('products.id')
             ->take(6)
             ->get();
 
-        // Keyword completions from matching product titles (Temu-style).
+        // 2. Nothing starts with it → match anywhere (middle of a word, description).
+        if ($products->isEmpty()) {
+            $loose = $this->visible(Product::query(), $request);
+            $this->matchAll($loose, $terms);
+            $products = $loose->select($columns)
+                ->selectRaw("$rel as relevance", $bind)
+                ->orderByDesc('relevance')
+                ->orderByDesc('products.id')
+                ->take(6)
+                ->get();
+        }
+
+        // 3. Still nothing → closest spelling ("indomi", "perfum" …), shown as similar products.
+        $similar = $products->isEmpty()
+            ? $this->closestSpelling($terms, $columns, $request)
+            : $this->similarTo($products, $columns, $request);
+
+        // Keyword completions: from the start of the matching word in product names.
+        $phrase   = mb_strtolower(preg_replace('/\s+/', ' ', $q));
         $keywords = $this->visible(Product::query(), $request)
-            ->where('products.title', 'like', $this->like($terms[0]))
+            ->where(fn ($w) => $this->wordStart($w, 'products.title', $phrase))
             ->orderByDesc('sold_quantity')
             ->take(40)
             ->pluck('title')
-            ->map(function ($title) use ($q) {
-                $t = mb_strtolower($title);
-                $pos = mb_strpos($t, mb_strtolower($q));
-                if ($pos === false) {
+            ->map(function ($title) use ($phrase) {
+                $t = mb_strtolower(trim(preg_replace('/\s+/', ' ', $title)));
+                if (!preg_match('/(?<![\p{L}\p{N}])' . preg_quote($phrase, '/') . '.*$/u', $t, $m)) {
                     return null;
                 }
                 // Keep the matched phrase + up to two following words.
-                $rest  = mb_substr($t, $pos);
-                $words = preg_split('/\s+/', $rest);
-                return trim(implode(' ', array_slice($words, 0, max(2, count(explode(' ', $q)) + 2))), " ,.-/");
+                $words = explode(' ', $m[0]);
+                return trim(implode(' ', array_slice($words, 0, count(explode(' ', $phrase)) + 2)), ' ,.-/&(');
             })
-            ->filter()->unique()->take(6)->values();
+            ->filter()->unique()->take(5)->values();
 
-        $categories = Category::where('name', 'like', $this->like($q))->take(4)->get(['id', 'name', 'image']);
-        $brands     = Brand::where('name', 'like', $this->like($q))->take(4)->get(['id', 'name', 'logo']);
+        $categories = Category::where(fn ($w) => $this->wordStart($w, 'name', $phrase))->take(4)->get(['id', 'name', 'image']);
+        $brands     = Brand::where(fn ($w) => $this->wordStart($w, 'name', $phrase))->take(4)->get(['id', 'name', 'logo']);
+
+        $card = fn ($p) => [
+            'id'         => $p->id,
+            'title'      => $p->title,
+            'price'      => (float) $p->price,
+            'sale_price' => $p->sale_price > 0 ? (float) $p->sale_price : null,
+            'thumbnail'  => $this->thumb($p->thumbnail),
+        ];
 
         return response()->json(['success' => true, 'data' => [
             'keywords'   => $keywords,
-            'products'   => $products->map(fn ($p) => [
-                'id'         => $p->id,
-                'title'      => $p->title,
-                'price'      => (float) $p->price,
-                'sale_price' => $p->sale_price > 0 ? (float) $p->sale_price : null,
-                'thumbnail'  => $this->thumb($p->thumbnail),
-            ])->values(),
+            'products'   => $products->map($card)->values(),
+            'similar'    => $similar->map($card)->values(),
             'categories' => $categories->map(fn ($c) => ['id' => $c->id, 'name' => $c->name])->values(),
             'brands'     => $brands->map(fn ($b) => ['id' => $b->id, 'name' => $b->name, 'logo' => $this->thumb($b->logo)])->values(),
         ]]);
+    }
+
+    /** Column has a word starting with $term: "ri" finds "Rice" and "Basmati Rice", not "Drink". */
+    protected function wordStart($query, string $column, string $term)
+    {
+        $t = addcslashes($term, '%_\\');
+        return $query->where($column, 'like', $t . '%')
+            ->orWhere($column, 'like', '% ' . $t . '%')
+            ->orWhere($column, 'like', '%-' . $t . '%')
+            ->orWhere($column, 'like', '%(' . $t . '%');
+    }
+
+    /** Other products from the same categories (then brands) as the matches, best-sellers first. */
+    protected function similarTo(Collection $products, array $columns, Request $request): Collection
+    {
+        $cats   = $products->pluck('category_id')->filter()->unique()->take(3)->values();
+        $brands = $products->pluck('brand_id')->filter()->unique()->take(3)->values();
+        if ($cats->isEmpty() && $brands->isEmpty()) {
+            return collect();
+        }
+
+        $query = $this->visible(Product::query(), $request)
+            ->whereNotIn('products.id', $products->pluck('id'))
+            ->where(fn ($w) => $w->whereIn('products.category_id', $cats)->orWhereIn('products.brand_id', $brands))
+            ->select($columns);
+
+        // The best match's category comes first.
+        if ($cats->isNotEmpty()) {
+            $query->orderByRaw('(CASE WHEN products.category_id = ? THEN 0 ELSE 1 END)', [$cats->first()]);
+        }
+        return $query->orderByDesc('products.sold_quantity')->orderByDesc('products.id')->take(8)->get();
+    }
+
+    /** Products whose name has a word spelled almost like one of the typed words. */
+    protected function closestSpelling(array $terms, array $columns, Request $request): Collection
+    {
+        $terms = array_values(array_filter($terms, fn ($t) => mb_strlen($t) >= 4));
+        if (!$terms) {
+            return collect();
+        }
+
+        $candidates = $this->visible(Product::query(), $request)
+            ->where(function ($w) use ($terms) {
+                foreach ($terms as $t) {
+                    $w->orWhere(fn ($x) => $this->wordStart($x, 'products.title', mb_substr($t, 0, 2)));
+                }
+            })
+            ->select($columns)
+            ->orderByDesc('products.sold_quantity')
+            ->take(400)
+            ->get();
+
+        return $candidates
+            ->map(function ($p) use ($terms) {
+                $words = preg_split('/[^\p{L}\p{N}]+/u', mb_strtolower($p->title), -1, PREG_SPLIT_NO_EMPTY);
+                $score = 0;
+                foreach ($terms as $t) {
+                    $allowed = mb_strlen($t) >= 7 ? 2 : 1;
+                    $best    = $allowed + 1;
+                    foreach ($words as $word) {
+                        // Compare with the start of longer words too, since the shopper may still be typing.
+                        $best = min($best, levenshtein($t, $word), levenshtein($t, mb_substr($word, 0, mb_strlen($t))));
+                    }
+                    $score += max(0, $allowed + 1 - $best);
+                }
+                $p->spelling_score = $score;
+                return $p;
+            })
+            ->filter(fn ($p) => $p->spelling_score > 0)
+            ->sortByDesc('spelling_score')
+            ->take(8)
+            ->values();
     }
 
     // ─────────────────────────────────────────────────────────────────────
