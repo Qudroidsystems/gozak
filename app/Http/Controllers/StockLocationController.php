@@ -12,8 +12,12 @@ class StockLocationController extends Controller
 {
     public function __construct()
     {
-        $this->middleware('permission:Manage stock locations', ['only' => ['store', 'update', 'destroy']]);
-        $this->middleware('permission:View inventory|Manage inventory', ['only' => ['index', 'show']]);
+        $this->middleware('permission:Manage stock locations', ['only' => [
+            'create', 'store', 'edit', 'update', 'destroy', 'updateSortOrder', 'setAsDefault', 'toggleStatus',
+        ]]);
+        $this->middleware('permission:View inventory|Manage inventory|Manage stock locations', ['only' => [
+            'index', 'show', 'scanShopQr', 'getLocationStock', 'exportLocations',
+        ]]);
     }
 
     public function index()

@@ -149,7 +149,13 @@ class APIOrderController extends Controller
                 $quote['shipping'] = $delivery['shipping'];
             }
 
-            return DB::transaction(function () use ($validated, $quote, $priceChanged, $clientTotal, $userId, $delivery, $logistics, $scanStore) {
+            return DB::transaction(function () use ($validated, $quote, $priceChanged, $clientTotal, $userId, $delivery, $logistics, $scanStore, $pricing) {
+                // Checked again under a lock, so the last one can't be sold twice.
+                // (Scan & Shop: the customer is holding the item, so stock is not checked.)
+                if (!$scanStore) {
+                    $pricing->lockAndCheckStock($quote['items'], $userId);
+                }
+
                 // Addresses used to be dropped (not fillable on Order), so orders
                 // had no delivery address. Save them as the customer's addresses
                 // (re-using an identical one) and link them to the order.

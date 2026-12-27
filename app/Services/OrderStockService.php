@@ -48,6 +48,12 @@ class OrderStockService
         return true;
     }
 
+    /** True when this order's items have already left the stock ledger. */
+    public function hasTakenStock(Order $order): bool
+    {
+        return Stock::where('reference_number', 'like', 'SALE-' . $order->id . '-%')->exists();
+    }
+
     protected function deduct(Order $order): void
     {
         $order->loadMissing('items');

@@ -187,6 +187,38 @@ class PaymentController extends Controller
                 ], 400);
             }
 
+            if ($order->status === 'cancelled') {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'This order was cancelled. Please place a new order.',
+                ], 422);
+            }
+
+            // Paying later for an unpaid order: the items may have sold out since.
+            // When they're still there, hold them again while the customer pays.
+            $stockService = app(\App\Services\OrderStockService::class);
+            if ($order->channel !== 'scan_shop' && !$stockService->hasTakenStock($order)) {
+                try {
+                    DB::transaction(function () use ($order) {
+                        app(\App\Services\OrderPricingService::class)->lockAndCheckStock(
+                            $order->items->map(fn ($i) => [
+                                'product_id'   => $i->product_id,
+                                'variation_id' => $i->variation_id ?: null,
+                                'quantity'     => $i->quantity,
+                            ])->all(),
+                            $order->user_id
+                        );
+                        $order->touch();
+                    });
+                } catch (\Illuminate\Validation\ValidationException $e) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => collect($e->errors())->flatten()->first(),
+                        'code'    => 'out_of_stock',
+                    ], 422);
+                }
+            }
+
             $metadata = [
                 'order_id'      => $order->id,
                 'user_id'       => auth()->id(),

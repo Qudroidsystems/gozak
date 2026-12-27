@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\LightningDeal;
+use App\Models\OrderItem;
 use App\Models\Product;
 use App\Models\ProductVariation;
 use App\Models\Stock;
@@ -95,7 +96,8 @@ class OrderPricingService
 
         foreach ($items as $i => $item) {
             $product = $products->get($item['product_id']);
-            if (!$product) {
+            // Switched off in the admin panel: may still be in someone's cart.
+            if (!$product || $product->is_active === false) {
                 throw ValidationException::withMessages(["items.$i.product_id" => 'This product is no longer available.']);
             }
 
@@ -152,11 +154,80 @@ class OrderPricingService
     }
 
     /**
+     * Final stock check, called inside the transaction that places an order (or
+     * starts its payment). Locks the products first, so two customers buying the
+     * last one are handled one after the other, and leaves out units that other
+     * customers are paying for right now.
+     *
+     * Must be the first query of the transaction: the lock has to come before
+     * the stock is read.
+     *
+     * @param  array $items  [['product_id', 'variation_id'?, 'quantity'], ...]
+     * @throws ValidationException when something can't be bought any more
+     */
+    public function lockAndCheckStock(array $items, $userId): void
+    {
+        // Always in id order, so two orders can't wait on each other.
+        $ids = collect($items)->pluck('product_id')->map(fn ($id) => (int) $id)->unique()->sort()->values();
+        $products = Product::whereIn('id', $ids)->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+
+        $variationIds = collect($items)->pluck('variation_id')->filter()->unique();
+        $variations   = $variationIds->isNotEmpty() ? ProductVariation::whereIn('id', $variationIds)->get()->keyBy('id') : collect();
+
+        foreach ($items as $i => $item) {
+            $product = $products->get($item['product_id']);
+            if (!$product || $product->is_active === false) {
+                throw ValidationException::withMessages(["items.$i.product_id" => ($product?->title ?: 'This product') . ' is no longer available.']);
+            }
+            if (!empty($item['variation_id']) && !$variations->has($item['variation_id'])) {
+                throw ValidationException::withMessages(["items.$i.variation_id" => 'The selected option is no longer available for ' . $product->title . '.']);
+            }
+        }
+
+        if (config('shop.enforce_stock_on_order', true)) {
+            $this->assertInStock($items, $products, $variations, $this->heldByOthers($ids, $userId));
+        }
+    }
+
+    /**
+     * Units in other customers' online orders that are being paid for now
+     * (their stock only leaves the ledger once the payment succeeds).
+     *
+     * @return array<string, int> "product:option" (option 0 = none) => units
+     */
+    protected function heldByOthers($productIds, $userId): array
+    {
+        $minutes = (int) config('shop.payment_hold_minutes', 20);
+        if ($minutes <= 0) {
+            return [];
+        }
+        $held = [];
+        OrderItem::query()->toBase()
+            ->join('orders', 'orders.id', '=', 'order_items.order_id')
+            ->whereIn('order_items.product_id', $productIds)
+            ->where('orders.status', 'pending')
+            ->whereIn('orders.payment_method', OrderStockService::PAY_FIRST)
+            ->where(fn ($q) => $q->whereNull('orders.payment_status')->orWhere('orders.payment_status', '!=', 'paid'))
+            ->where('orders.updated_at', '>=', now()->subMinutes($minutes))
+            ->where('orders.user_id', '!=', (int) $userId)
+            ->groupBy('order_items.product_id', 'order_items.variation_id')
+            ->selectRaw('order_items.product_id, order_items.variation_id, SUM(order_items.quantity) as qty')
+            ->get()
+            ->each(function ($r) use (&$held) {
+                $key = $r->product_id . ':' . (int) $r->variation_id;
+                $held[$key] = ($held[$key] ?? 0) + (int) $r->qty;
+            });
+        return $held;
+    }
+
+    /**
      * Stops orders for options that don't exist or more units than are in
      * stock. Uses the same stock ledger as the product API (one grouped query).
      * Quantities of the same item on several cart lines are added together.
+     *
+     * @param array<string, int> $held  units to leave out, see heldByOthers()
      */
-    protected function assertInStock(array $items, $products, $variations): void
+    protected function assertInStock(array $items, $products, $variations, array $held = []): void
     {
         $productIds = $products->keys();
         $withOptions = ProductVariation::whereIn('product_id', $productIds)
@@ -195,15 +266,21 @@ class OrderPricingService
             $wanted[$key][0] += max(1, (int) $item['quantity']);
         }
 
-        foreach ($wanted as [$qty, $i, $product, $variation]) {
-            $available = max(0, $variation
+        foreach ($wanted as $key => [$qty, $i, $product, $variation]) {
+            $inStock = max(0, $variation
                 ? ($variantStock[(int) $variation->id] ?? 0)
                 : ($productStock[(int) $product->id] ?? 0));
+            $available = max(0, $inStock - ($held[$key] ?? 0));
 
             if ($qty > $available) {
                 $label = $product->title;
                 if ($variation && is_array($variation->attributes) && $variation->attributes) {
                     $label .= ' (' . implode(', ', array_map('strval', $variation->attributes)) . ')';
+                }
+                if ($available === 0 && $inStock > 0) {
+                    throw ValidationException::withMessages([
+                        "items.$i.quantity" => "Another customer is paying for the last {$label} right now. Please try again in a few minutes.",
+                    ]);
                 }
                 throw ValidationException::withMessages([
                     "items.$i.quantity" => $available > 0

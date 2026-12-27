@@ -113,7 +113,7 @@ class CartService
 
     /**
      * Everything the cart / checkout pages show. Lines for products that were
-     * removed are dropped. `problems` lists stock issues the customer must fix
+     * removed or switched off are dropped. `problems` lists stock issues the customer must fix
      * before checkout (the server would refuse the order otherwise).
      */
     public function summary(): array
@@ -134,7 +134,9 @@ class CartService
         }
         $productIds   = collect($items)->pluck('product_id')->unique();
         $variationIds = collect($items)->pluck('variation_id')->filter()->unique();
-        $products     = Product::whereIn('id', $productIds)->get(['id', 'title', 'thumbnail', 'price', 'sale_price', 'product_type'])->keyBy('id');
+        $products     = Product::whereIn('id', $productIds)
+            ->where(fn ($q) => $q->where('is_active', true)->orWhereNull('is_active'))
+            ->get(['id', 'title', 'thumbnail', 'price', 'sale_price', 'product_type'])->keyBy('id');
         $variations   = $variationIds->isNotEmpty()
             ? ProductVariation::whereIn('id', $variationIds)->get(['id', 'product_id', 'price', 'sale_price', 'attributes', 'image'])->keyBy('id')
             : collect();

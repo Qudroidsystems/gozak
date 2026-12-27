@@ -26,10 +26,26 @@ class InventoryController extends Controller
 {
     public function __construct()
     {
-        // Permissions (uncomment when ready)
-        // $this->middleware('permission:View inventory', ['only' => ['index', 'show']]);
-        // $this->middleware('permission:View stock levels', ['only' => ['stockLevels']]);
-        // $this->middleware('permission:Manage inventory', ['only' => ['adjustStock', 'transferStock', 'bulkAdjust']]);
+        // Same permissions the menu and buttons use. "Manage inventory" covers everything here.
+        $this->middleware('permission:Manage inventory|View inventory', ['only' => [
+            'index', 'transactionsData', 'show', 'stockHistory', 'getStockHistory', 'exportTransactions',
+        ]]);
+        $this->middleware('permission:Manage inventory|View inventory dashboard|View inventory', ['only' => ['dashboard']]);
+        $this->middleware('permission:Manage inventory|View stock levels', ['only' => [
+            'stockLevels', 'stockLevelsData', 'exportStockLevels', 'exportStockLevelsPDF',
+        ]]);
+        $this->middleware('permission:Manage inventory|View inventory|View stock levels|Adjust stock|Transfer stock', ['only' => [
+            'getProductStock', 'getLocationStock', 'realtimeProductStock',
+        ]]);
+        $this->middleware('permission:Manage inventory|View low stock alerts', ['only' => ['lowStockAlerts', 'getLowStockAlerts']]);
+        $this->middleware('permission:Manage inventory|View inventory reports', ['only' => ['stockValueReport', 'getStockValueReport']]);
+
+        $this->middleware('permission:Manage inventory|Adjust stock', ['only' => ['adjustStock']]);
+        $this->middleware('permission:Manage inventory|Transfer stock', ['only' => ['transferStock']]);
+        $this->middleware('permission:Manage inventory|Bulk stock operations', ['only' => ['bulkAdjust']]);
+        $this->middleware('permission:Manage inventory|Import inventory', ['only' => ['import']]);
+        $this->middleware('permission:Manage inventory|Delete inventory transactions', ['only' => ['destroy']]);
+        $this->middleware('permission:Manage inventory', ['only' => ['syncAllProductStocks', 'recalculateStock']]);
     }
 
     private function calculateProductStockFromInventory($productId)

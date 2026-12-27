@@ -208,6 +208,14 @@ Route::middleware(['auth'])->group(function () {
             Route::post('/{adjustment}/undo',  [\App\Http\Controllers\PriceAdjustmentController::class, 'undo'])->whereNumber('adjustment')->name('undo');
         });
 
+        // Bulk stock update (all / category / brand / ticked products), with preview + undo
+        Route::prefix('stock-adjustments')->name('stock-adjustments.')->group(function () {
+            Route::get('/',                    [\App\Http\Controllers\StockAdjustmentController::class, 'index'])->name('index');
+            Route::post('/preview',            [\App\Http\Controllers\StockAdjustmentController::class, 'preview'])->name('preview');
+            Route::post('/apply',              [\App\Http\Controllers\StockAdjustmentController::class, 'apply'])->name('apply');
+            Route::post('/{adjustment}/undo',  [\App\Http\Controllers\StockAdjustmentController::class, 'undo'])->whereNumber('adjustment')->name('undo');
+        });
+
         // Product Management
         Route::resource('products', ProductController::class);
         Route::prefix('products')->name('products.')->group(function () {

@@ -262,6 +262,7 @@
                             @can('Update product')
                                 <li><hr class="dropdown-divider"></li>
                                 <li><a class="dropdown-item" href="#" id="bulkChangePrices"><i class="bi bi-cash-coin me-1"></i>Change prices…</a></li>
+                                <li><a class="dropdown-item" href="#" id="bulkAddStock"><i class="bi bi-box-seam me-1"></i>Add stock…</a></li>
                             @endcan
                         </ul>
                     </div>
@@ -273,6 +274,7 @@
                     <a href="{{ route('lightning-deals.index') }}" class="btn btn-sm btn-warning"><i class="bi bi-lightning-fill me-1"></i>Lightning Deals</a>
                     @can('Update product')
                         <a href="{{ route('web.price-adjustments.index') }}" class="btn btn-sm btn-outline-primary"><i class="bi bi-cash-coin me-1"></i>Bulk Price Update</a>
+                        <a href="{{ route('web.stock-adjustments.index') }}" class="btn btn-sm btn-outline-success"><i class="bi bi-box-seam me-1"></i>Bulk Stock Update</a>
                     @endcan
                 </x-slot:tools>
 
@@ -832,6 +834,14 @@ document.addEventListener('DOMContentLoaded', function() {
         const ids = Array.from(document.querySelectorAll('.row-select:checked')).map(cb => cb.value);
         if (!ids.length) return;
         window.location.href = @json(route('web.price-adjustments.index')) + '?ids=' + ids.join(',');
+    });
+
+    // Bulk actions › Add stock…: open the bulk stock page with the ticked products
+    document.getElementById('bulkAddStock')?.addEventListener('click', function (e) {
+        e.preventDefault();
+        const ids = Array.from(document.querySelectorAll('.row-select:checked')).map(cb => cb.value);
+        if (!ids.length) return;
+        window.location.href = @json(route('web.stock-adjustments.index')) + '?ids=' + ids.join(',');
     });
 
     // Photo stats: clicking a number shows those products in the table below
